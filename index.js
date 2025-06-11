@@ -39,12 +39,17 @@ async function run() {
 
    
 
-    
+
     app.post('/courses', async (req, res) => {
       const course = req.body;
       const result = await coursesCollection.insertOne(course);
       console.log("Course created:", result);
       res.send(result);
+    });
+
+    app.get('/courses', async (req, res) => {
+      const courses = await coursesCollection.find().toArray();
+      res.send(courses);
     });
 
 
