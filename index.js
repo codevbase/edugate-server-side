@@ -31,7 +31,21 @@ async function run() {
   try {
     // Connect the client to the server	(optional starting in v4.7)
     // await client.connect();
+
+    const usersCollection = client.db('EduGateDB').collection('edugate-users');
+    const coursesCollection = client.db('EduGateDB').collection('edugate-courses');
+    const enrolledUsersCollection = client.db('EduGateDB').collection('edugate-enrolled-users');
+    const enrolledCoursesCollection = client.db('EduGateDB').collection('edugate-enrolled-courses');
+
+   
+
     
+    app.post('/courses', async (req, res) => {
+      const course = req.body;
+      const result = await coursesCollection.insertOne(course);
+      console.log("Course created:", result);
+      res.send(result);
+    });
 
 
 
