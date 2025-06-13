@@ -1,13 +1,12 @@
 const express = require('express')
 const cors = require('cors')
 const dotenv = require('dotenv')
-const { MongoClient, ServerApiVersion } = require('mongodb')
-
+const { MongoClient, ServerApiVersion, ObjectId } = require('mongodb')
+const enrollmentsRouter = require('./routes/enrollments')
 
 const app = express()
 const port = process.env.PORT || 3000
 dotenv.config()
-
 
 // Middleware
 app.use(express.json())
@@ -15,7 +14,6 @@ app.use(cors())
 
 // MongoDB connection URI
 const uri = `mongodb+srv://${process.env.MONGODB_USER}:${process.env.MONGODB_PASSWORD}@cluster0.ditclnu.mongodb.net/?retryWrites=true&w=majority&appName=Cluster0`;
-
 
 // Create a MongoClient with a MongoClientOptions object to set the Stable API version
 const client = new MongoClient(uri, {
@@ -25,7 +23,6 @@ const client = new MongoClient(uri, {
         deprecationErrors: true,
     }
 });
-
 
 async function run() {
     try {
@@ -37,8 +34,14 @@ async function run() {
         const enrolledUsersCollection = client.db('EduGateDB').collection('edugate-enrolled-users');
         const enrolledCoursesCollection = client.db('EduGateDB').collection('edugate-enrolled-courses');
 
+        // Make collections available to routes
+        app.locals.enrolledUsersCollection = enrolledUsersCollection;
+        app.locals.enrolledCoursesCollection = enrolledCoursesCollection;
+        app.locals.coursesCollection = coursesCollection;
 
-
+        // Create indexes for enrolled collections
+        await enrolledUsersCollection.createIndex({ userEmail: 1, courseId: 1 }, { unique: true });
+        await enrolledCoursesCollection.createIndex({ userEmail: 1, courseId: 1 }, { unique: true });
 
         app.post('/courses', async (req, res) => {
             const course = req.body;
@@ -62,7 +65,50 @@ async function run() {
             res.send(courses);
         });
 
+        app.get('/courses/:id', async (req, res) => {
+            const courseId = req.params.id;
+            const course = await coursesCollection.findOne({ _id: new ObjectId(courseId) });
+            if (!course) {
+                return res.status(404).send({ error: 'Course not found' });
+            }
+            res.send(course);
+        });
 
+        // Use the enrollments router
+        app.use('/enrollments', enrollmentsRouter);
+
+        // Get all courses enrolled by a user
+        app.get('/enrollments/user/:userEmail', async (req, res) => {
+            try {
+                const { userEmail } = req.params;
+                
+                if (!userEmail) {
+                    return res.status(400).json({ error: 'User email is required' });
+                }
+
+                const enrollments = await enrolledUsersCollection
+                    .find({ userEmail })
+                    .toArray();
+
+                // Get course details for each enrollment
+                const enrolledCourses = await Promise.all(
+                    enrollments.map(async (enrollment) => {
+                        const course = await coursesCollection.findOne({ 
+                            _id: new ObjectId(enrollment.courseId) 
+                        });
+                        return {
+                            ...enrollment,
+                            courseDetails: course
+                        };
+                    })
+                );
+
+                res.json(enrolledCourses);
+            } catch (error) {
+                console.error('Error fetching enrolled courses:', error);
+                res.status(500).json({ error: 'Failed to fetch enrolled courses' });
+            }
+        });
 
         // Send a ping to confirm a successful connection
         await client.db("admin").command({ ping: 1 });
@@ -80,4 +126,4 @@ app.get('/', (req, res) => {
 
 app.listen(port, () => {
     console.log(`Example app listening on port ${port}`)
-})
+}) 
