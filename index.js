@@ -74,6 +74,49 @@ async function run() {
             res.send(course);
         });
 
+        app.put('/courses/:id', async (req, res) => {
+            try {
+                const courseId = req.params.id;
+                const updatedCourse = req.body;
+                
+                // Validate required fields
+                if (!updatedCourse.title || !updatedCourse.description || !updatedCourse.imageUrl || !updatedCourse.duration) {
+                    return res.status(400).send({ error: 'All fields are required' });
+                }
+
+                // Check if course exists
+                const existingCourse = await coursesCollection.findOne({ _id: new ObjectId(courseId) });
+                if (!existingCourse) {
+                    return res.status(404).send({ error: 'Course not found' });
+                }
+
+                // Update the course
+                const result = await coursesCollection.updateOne(
+                    { _id: new ObjectId(courseId) },
+                    { 
+                        $set: {
+                            title: updatedCourse.title,
+                            description: updatedCourse.description,
+                            imageUrl: updatedCourse.imageUrl,
+                            duration: updatedCourse.duration,
+                            updatedByEmail: updatedCourse.updatedByEmail,
+                            updatedByName: updatedCourse.updatedByName,
+                            updatedAt: updatedCourse.updatedAt
+                        }
+                    }
+                );
+
+                if (result.modifiedCount === 0) {
+                    return res.status(400).send({ error: 'No changes were made' });
+                }
+
+                res.send({ message: 'Course updated successfully', modifiedCount: result.modifiedCount });
+            } catch (error) {
+                console.error('Error updating course:', error);
+                res.status(500).send({ error: 'Failed to update course' });
+            }
+        });
+
         // Use the enrollments router
         app.use('/enrollments', enrollmentsRouter);
 
