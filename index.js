@@ -74,6 +74,27 @@ async function run() {
             res.send(course);
         });
 
+        // Get courses added by a specific user
+        app.get('/courses/my-courses', async (req, res) => {
+            try {
+                const { userEmail } = req.query;
+                
+                if (!userEmail) {
+                    return res.status(400).send({ error: 'User email is required' });
+                }
+
+                const courses = await coursesCollection
+                    .find({ addedByEmail: userEmail })
+                    .sort({ addedAt: -1 })
+                    .toArray();
+
+                res.send(courses);
+            } catch (error) {
+                console.error('Error fetching user courses:', error);
+                res.status(500).send({ error: 'Failed to fetch courses' });
+            }
+        });
+
         app.put('/courses/:id', async (req, res) => {
             try {
                 const courseId = req.params.id;
@@ -114,6 +135,37 @@ async function run() {
             } catch (error) {
                 console.error('Error updating course:', error);
                 res.status(500).send({ error: 'Failed to update course' });
+            }
+        });
+
+        // Delete a course
+        app.delete('/courses/:id', async (req, res) => {
+            try {
+                const courseId = req.params.id;
+
+                // Check if course exists
+                const course = await coursesCollection.findOne({ _id: new ObjectId(courseId) });
+                if (!course) {
+                    return res.status(404).send({ error: 'Course not found' });
+                }
+
+                // Delete the course
+                const result = await coursesCollection.deleteOne({ _id: new ObjectId(courseId) });
+
+                if (result.deletedCount === 0) {
+                    return res.status(400).send({ error: 'Failed to delete course' });
+                }
+
+                // Also delete any enrollments for this course
+                await Promise.all([
+                    enrolledUsersCollection.deleteMany({ courseId }),
+                    enrolledCoursesCollection.deleteMany({ courseId })
+                ]);
+
+                res.send({ message: 'Course deleted successfully' });
+            } catch (error) {
+                console.error('Error deleting course:', error);
+                res.status(500).send({ error: 'Failed to delete course' });
             }
         });
 
