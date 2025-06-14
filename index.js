@@ -43,6 +43,27 @@ async function run() {
         await enrolledUsersCollection.createIndex({ userEmail: 1, courseId: 1 }, { unique: true });
         await enrolledCoursesCollection.createIndex({ userEmail: 1, courseId: 1 }, { unique: true });
 
+        // Get courses added by a specific user
+        app.get('/courses/my-courses', async (req, res) => {
+            try {
+                const { userEmail } = req.query;
+                
+                if (!userEmail) {
+                    return res.status(400).send({ error: 'User email is required' });
+                }
+
+                const courses = await coursesCollection
+                    .find({ addedByEmail: userEmail })
+                    .sort({ addedAt: -1 })
+                    .toArray();
+
+                res.send(courses);
+            } catch (error) {
+                console.error('Error fetching user courses:', error);
+                res.status(500).send({ error: 'Failed to fetch courses' });
+            }
+        });
+
         app.post('/courses', async (req, res) => {
             const course = req.body;
             const result = await coursesCollection.insertOne(course);
@@ -72,27 +93,6 @@ async function run() {
                 return res.status(404).send({ error: 'Course not found' });
             }
             res.send(course);
-        });
-
-        // Get courses added by a specific user
-        app.get('/courses/my-courses', async (req, res) => {
-            try {
-                const { userEmail } = req.query;
-                
-                if (!userEmail) {
-                    return res.status(400).send({ error: 'User email is required' });
-                }
-
-                const courses = await coursesCollection
-                    .find({ addedByEmail: userEmail })
-                    .sort({ addedAt: -1 })
-                    .toArray();
-
-                res.send(courses);
-            } catch (error) {
-                console.error('Error fetching user courses:', error);
-                res.status(500).send({ error: 'Failed to fetch courses' });
-            }
         });
 
         app.put('/courses/:id', async (req, res) => {
