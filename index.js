@@ -72,18 +72,60 @@ async function run() {
         });
 
         app.get('/courses', async (req, res) => {
-            // Parse query params for limit and sort
-            const limit = parseInt(req.query.limit) || 6;
-            const sort = req.query.sort === 'addedAt_desc' ? { addedAt: -1 } : {};
+            try {
+                // Parse query params for limit and sort
+                const limit = parseInt(req.query.limit) || 6;
+                let sort = {};
+                
+                // Handle different sort options
+                if (req.query.sort === 'addedAt_desc') {
+                    sort = { addedAt: -1 };
+                } else if (req.query.sort === 'enrollments_desc') {
+                    // Get enrollment counts for all courses
+                    const enrollmentCounts = await enrolledUsersCollection.aggregate([
+                        {
+                            $group: {
+                                _id: "$courseId",
+                                enrollmentCount: { $sum: 1 }
+                            }
+                        }
+                    ]).toArray();
 
-            // Fetch sorted and limited courses
-            const courses = await coursesCollection
-                .find()
-                .sort(sort)
-                .limit(limit)
-                .toArray();
+                    // Create a map of courseId to enrollment count
+                    const enrollmentMap = {};
+                    enrollmentCounts.forEach(item => {
+                        enrollmentMap[item._id] = item.enrollmentCount;
+                    });
 
-            res.send(courses);
+                    // Fetch all courses
+                    const courses = await coursesCollection.find().toArray();
+
+                    // Add enrollment count to each course
+                    const coursesWithEnrollments = courses.map(course => ({
+                        ...course,
+                        enrollments: enrollmentMap[course._id.toString()] || 0
+                    }));
+
+                    // Sort by enrollment count and limit
+                    const sortedCourses = coursesWithEnrollments
+                        .sort((a, b) => b.enrollments - a.enrollments)
+                        .slice(0, limit);
+
+                    return res.send(sortedCourses);
+                }
+
+                // Default sorting (by addedAt)
+                const courses = await coursesCollection
+                    .find()
+                    .sort(sort)
+                    .limit(limit)
+                    .toArray();
+
+                res.send(courses);
+            } catch (error) {
+                console.error('Error fetching courses:', error);
+                res.status(500).send({ error: 'Failed to fetch courses' });
+            }
         });
 
         app.get('/courses/:id', async (req, res) => {
