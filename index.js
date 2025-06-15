@@ -26,8 +26,9 @@ const client = new MongoClient(uri, {
 
 async function run() {
     try {
-        // Connect the client to the server	(optional starting in v4.7)
-        // await client.connect();
+        // Connect the client to the server
+        await client.connect();
+        console.log("Connected to MongoDB successfully");
 
         const usersCollection = client.db('EduGateDB').collection('edugate-users');
         const coursesCollection = client.db('EduGateDB').collection('edugate-courses');
@@ -45,6 +46,64 @@ async function run() {
         await enrolledUsersCollection.createIndex({ userEmail: 1, courseId: 1 }, { unique: true });
         await enrolledCoursesCollection.createIndex({ userEmail: 1, courseId: 1 }, { unique: true });
         await jobsCollection.createIndex({ companyEmail: 1, title: 1 }, { unique: true });
+
+        // Insert sample jobs if none exist
+        const sampleJobs = [
+            {
+                title: "Senior Web Developer",
+                company: "Tech Solutions Inc.",
+                location: "Remote",
+                type: "Full-time",
+                salary: "$80,000 - $120,000",
+                description: "We are looking for an experienced web developer to join our team. The ideal candidate should have strong experience with React, Node.js, and MongoDB.",
+                requirements: [
+                    "5+ years of experience in web development",
+                    "Strong knowledge of React and Node.js",
+                    "Experience with MongoDB and REST APIs",
+                    "Excellent problem-solving skills"
+                ],
+                postedAt: new Date().toISOString(),
+                applications: []
+            },
+            {
+                title: "UI/UX Designer",
+                company: "Creative Design Studio",
+                location: "Dhaka",
+                type: "Full-time",
+                salary: "$70,000 - $90,000",
+                description: "Join our creative team as a UI/UX designer. You'll be responsible for creating beautiful and intuitive user interfaces for web and mobile applications.",
+                requirements: [
+                    "3+ years of UI/UX design experience",
+                    "Proficiency in Figma and Adobe Creative Suite",
+                    "Strong portfolio showcasing web and mobile designs",
+                    "Experience with user research and testing"
+                ],
+                postedAt: new Date().toISOString(),
+                applications: []
+            },
+            {
+                title: "Full Stack Developer",
+                company: "Innovation Labs",
+                location: "Bashundhara",
+                type: "Full-time",
+                salary: "$90,000 - $130,000",
+                description: "We're seeking a Full Stack Developer to help build and maintain our cloud-based applications. Experience with modern web technologies is required.",
+                requirements: [
+                    "4+ years of full stack development experience",
+                    "Proficiency in JavaScript, Python, and SQL",
+                    "Experience with cloud platforms (AWS/Azure)",
+                    "Strong understanding of software architecture"
+                ],
+                postedAt: new Date().toISOString(),
+                applications: []
+            }
+        ];
+
+        const existingJobs = await jobsCollection.countDocuments();
+        if (existingJobs === 0) {
+            await jobsCollection.insertMany(sampleJobs);
+            console.log('Sample jobs inserted successfully');
+        }
 
         // Jobs endpoints
         app.post('/jobs', async (req, res) => {
