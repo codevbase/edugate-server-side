@@ -27,7 +27,7 @@ const client = new MongoClient(uri, {
 async function run() {
     try {
         // Connect the client to the server
-        await client.connect();
+        // await client.connect();
         console.log("Connected to MongoDB successfully");
 
         const usersCollection = client.db('EduGateDB').collection('edugate-users');
@@ -231,7 +231,7 @@ async function run() {
         app.get('/courses', async (req, res) => {
             try {
                 // Parse query params for limit and sort
-                const limit = parseInt(req.query.limit) || 6;
+                const limit = parseInt(req.query.limit) || 20;
                 let sort = {};
                 
                 // Handle different sort options
@@ -407,17 +407,19 @@ async function run() {
         // Send a ping to confirm a successful connection
         await client.db("admin").command({ ping: 1 });
         console.log("Pinged your deployment. You successfully connected to MongoDB!");
-    } finally {
-        // Ensures that the client will close when you finish/error
-        // await client.close();
+
+        // Start the server
+        app.listen(port, () => {
+            console.log(`Server is running on port ${port}`);
+        });
+    } catch (error) {
+        console.error('Failed to start server:', error);
+        process.exit(1);
     }
 }
+
 run().catch(console.dir);
 
 app.get('/', (req, res) => {
     res.send('Hello World!')
-})
-
-app.listen(port, () => {
-    console.log(`Example app listening on port ${port}`)
 }) 
