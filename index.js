@@ -33,15 +33,113 @@ async function run() {
         const coursesCollection = client.db('EduGateDB').collection('edugate-courses');
         const enrolledUsersCollection = client.db('EduGateDB').collection('edugate-enrolled-users');
         const enrolledCoursesCollection = client.db('EduGateDB').collection('edugate-enrolled-courses');
+        const jobsCollection = client.db('EduGateDB').collection('edugate-jobs');
 
         // Make collections available to routes
         app.locals.enrolledUsersCollection = enrolledUsersCollection;
         app.locals.enrolledCoursesCollection = enrolledCoursesCollection;
         app.locals.coursesCollection = coursesCollection;
+        app.locals.jobsCollection = jobsCollection;
 
-        // Create indexes for enrolled collections
+        // Create indexes
         await enrolledUsersCollection.createIndex({ userEmail: 1, courseId: 1 }, { unique: true });
         await enrolledCoursesCollection.createIndex({ userEmail: 1, courseId: 1 }, { unique: true });
+        await jobsCollection.createIndex({ companyEmail: 1, title: 1 }, { unique: true });
+
+        // Jobs endpoints
+        app.post('/jobs', async (req, res) => {
+            try {
+                const job = {
+                    ...req.body,
+                    postedAt: new Date().toISOString(),
+                    applications: []
+                };
+                const result = await jobsCollection.insertOne(job);
+                res.status(201).send(result);
+            } catch (error) {
+                console.error('Error creating job:', error);
+                res.status(500).send({ error: 'Failed to create job posting' });
+            }
+        });
+
+        app.get('/jobs', async (req, res) => {
+            try {
+                const { limit = 10, sort = 'postedAt_desc' } = req.query;
+                const sortOption = sort === 'postedAt_desc' ? { postedAt: -1 } : {};
+                
+                const jobs = await jobsCollection
+                    .find()
+                    .sort(sortOption)
+                    .limit(parseInt(limit))
+                    .toArray();
+                
+                res.send(jobs);
+            } catch (error) {
+                console.error('Error fetching jobs:', error);
+                res.status(500).send({ error: 'Failed to fetch jobs' });
+            }
+        });
+
+        app.get('/jobs/:id', async (req, res) => {
+            try {
+                const jobId = req.params.id;
+                const job = await jobsCollection.findOne({ _id: new ObjectId(jobId) });
+                
+                if (!job) {
+                    return res.status(404).send({ error: 'Job not found' });
+                }
+                
+                res.send(job);
+            } catch (error) {
+                console.error('Error fetching job:', error);
+                res.status(500).send({ error: 'Failed to fetch job' });
+            }
+        });
+
+        app.post('/jobs/:id/apply', async (req, res) => {
+            try {
+                const { id } = req.params;
+                const { userEmail, userName, resumeUrl, coverLetter } = req.body;
+
+                if (!userEmail || !userName || !resumeUrl) {
+                    return res.status(400).send({ error: 'Required fields missing' });
+                }
+
+                const job = await jobsCollection.findOne({ _id: new ObjectId(id) });
+                if (!job) {
+                    return res.status(404).send({ error: 'Job not found' });
+                }
+
+                // Check if user already applied
+                const alreadyApplied = job.applications.some(app => app.userEmail === userEmail);
+                if (alreadyApplied) {
+                    return res.status(400).send({ error: 'You have already applied for this job' });
+                }
+
+                const application = {
+                    userEmail,
+                    userName,
+                    resumeUrl,
+                    coverLetter,
+                    appliedAt: new Date().toISOString(),
+                    status: 'pending'
+                };
+
+                const result = await jobsCollection.updateOne(
+                    { _id: new ObjectId(id) },
+                    { $push: { applications: application } }
+                );
+
+                if (result.modifiedCount === 0) {
+                    return res.status(400).send({ error: 'Failed to submit application' });
+                }
+
+                res.send({ message: 'Application submitted successfully' });
+            } catch (error) {
+                console.error('Error submitting job application:', error);
+                res.status(500).send({ error: 'Failed to submit application' });
+            }
+        });
 
         // Get courses added by a specific user
         app.get('/courses/my-courses', async (req, res) => {
