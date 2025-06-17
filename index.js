@@ -1,8 +1,12 @@
 const express = require('express')
 const cors = require('cors')
+const jwt = require('jsonwebtoken')
+const cookieParser = require('cookie-parser')
 const dotenv = require('dotenv')
 const { MongoClient, ServerApiVersion, ObjectId } = require('mongodb')
 const enrollmentsRouter = require('./routes/enrollments')
+const jobsRouter = require('./routes/jobs')
+const { firebaseAuth } = require('./firebase-auth')
 
 const app = express()
 const port = process.env.PORT || 3000
@@ -10,7 +14,29 @@ dotenv.config()
 
 // Middleware
 app.use(express.json())
-app.use(cors())
+app.use(cors({
+    origin:['http://localhost:5173'], // Adjust this to frontend URL
+    credentials: true, // Allow credentials for cookies, authorization headers, or TLS client certificates
+}))
+app.use(cookieParser())
+
+const logger = (req, res, next) => {
+    next();
+}
+
+const verifyToken = (req, res, next) => {   
+    const token = req?.cookies?.token || req.headers.authorization?.split(' ')[1];
+    if (!token) {
+        return res.status(401).json({ error: 'Unauthorized' });
+    }
+    jwt.verify(token, process.env.JWT_ACCESS_SECRET, (err, decoded) => {
+        if (err) {
+            return res.status(403).json({ error: 'Forbidden' });
+        }
+        req.decoded = decoded; // Attach user info to request
+        next();
+    });
+}
 
 // MongoDB connection URI
 const uri = `mongodb+srv://${process.env.MONGODB_USER}:${process.env.MONGODB_PASSWORD}@cluster0.ditclnu.mongodb.net/?retryWrites=true&w=majority&appName=Cluster0`;
@@ -35,17 +61,20 @@ async function run() {
         const enrolledUsersCollection = client.db('EduGateDB').collection('edugate-enrolled-users');
         const enrolledCoursesCollection = client.db('EduGateDB').collection('edugate-enrolled-courses');
         const jobsCollection = client.db('EduGateDB').collection('edugate-jobs');
+        const jobApplicationsCollection = client.db('EduGateDB').collection('edugate-job-applications');
 
         // Make collections available to routes
         app.locals.enrolledUsersCollection = enrolledUsersCollection;
         app.locals.enrolledCoursesCollection = enrolledCoursesCollection;
         app.locals.coursesCollection = coursesCollection;
         app.locals.jobsCollection = jobsCollection;
+        app.locals.jobApplicationsCollection = jobApplicationsCollection;
 
         // Create indexes
         await enrolledUsersCollection.createIndex({ userEmail: 1, courseId: 1 }, { unique: true });
         await enrolledCoursesCollection.createIndex({ userEmail: 1, courseId: 1 }, { unique: true });
         await jobsCollection.createIndex({ companyEmail: 1, title: 1 }, { unique: true });
+        await jobApplicationsCollection.createIndex({ jobId: 1, userEmail: 1 }, { unique: true });
 
         // Insert sample jobs if none exist
         const sampleJobs = [
@@ -105,105 +134,33 @@ async function run() {
             console.log('Sample jobs inserted successfully');
         }
 
-        // Jobs endpoints
-        app.post('/jobs', async (req, res) => {
-            try {
-                const job = {
-                    ...req.body,
-                    postedAt: new Date().toISOString(),
-                    applications: []
-                };
-                const result = await jobsCollection.insertOne(job);
-                res.status(201).send(result);
-            } catch (error) {
-                console.error('Error creating job:', error);
-                res.status(500).send({ error: 'Failed to create job posting' });
-            }
-        });
 
-        app.get('/jobs', async (req, res) => {
-            try {
-                const { limit = 10, sort = 'postedAt_desc' } = req.query;
-                const sortOption = sort === 'postedAt_desc' ? { postedAt: -1 } : {};
-                
-                const jobs = await jobsCollection
-                    .find()
-                    .sort(sortOption)
-                    .limit(parseInt(limit))
-                    .toArray();
-                
-                res.send(jobs);
-            } catch (error) {
-                console.error('Error fetching jobs:', error);
-                res.status(500).send({ error: 'Failed to fetch jobs' });
-            }
-        });
+        //JWT token related Endpoints 
+        app.post('/jwt', async(req, res)=>{
+            const { email } = req.body; 
 
-        app.get('/jobs/:id', async (req, res) => {
-            try {
-                const jobId = req.params.id;
-                const job = await jobsCollection.findOne({ _id: new ObjectId(jobId) });
-                
-                if (!job) {
-                    return res.status(404).send({ error: 'Job not found' });
-                }
-                
-                res.send(job);
-            } catch (error) {
-                console.error('Error fetching job:', error);
-                res.status(500).send({ error: 'Failed to fetch job' });
-            }
-        });
+            const user = { email }
 
-        app.post('/jobs/:id/apply', async (req, res) => {
-            try {
-                const { id } = req.params;
-                const { userEmail, userName, resumeUrl, coverLetter } = req.body;
+            const token = jwt.sign(user, process.env.JWT_ACCESS_SECRET, {expiresIn: '15d'})
 
-                if (!userEmail || !userName || !resumeUrl) {
-                    return res.status(400).send({ error: 'Required fields missing' });
-                }
+            // Set the token as a cookie
+            res.cookie('token', token, {
+                httpOnly: true,
+                // secure: process.env.NODE_ENV === 'production', // Use secure cookies in production
+                secure: false, // Set to true if using HTTPS
+                // sameSite: 'strict', // Prevent CSRF attacks
+                // maxAge: 15 * 24 * 60 * 60 * 1000 // 15 days
+            });
+            res.send({ success: true });
+        })
 
-                const job = await jobsCollection.findOne({ _id: new ObjectId(id) });
-                if (!job) {
-                    return res.status(404).send({ error: 'Job not found' });
-                }
-
-                // Check if user already applied
-                const alreadyApplied = job.applications.some(app => app.userEmail === userEmail);
-                if (alreadyApplied) {
-                    return res.status(400).send({ error: 'You have already applied for this job' });
-                }
-
-                const application = {
-                    userEmail,
-                    userName,
-                    resumeUrl,
-                    coverLetter,
-                    appliedAt: new Date().toISOString(),
-                    status: 'pending'
-                };
-
-                const result = await jobsCollection.updateOne(
-                    { _id: new ObjectId(id) },
-                    { $push: { applications: application } }
-                );
-
-                if (result.modifiedCount === 0) {
-                    return res.status(400).send({ error: 'Failed to submit application' });
-                }
-
-                res.send({ message: 'Application submitted successfully' });
-            } catch (error) {
-                console.error('Error submitting job application:', error);
-                res.status(500).send({ error: 'Failed to submit application' });
-            }
-        });
+        // Firebase Authentication endpoints
+        firebaseAuth(app, client.db('EduGateDB'));
 
         // Get courses added by a specific user
-        app.get('/courses/my-courses', async (req, res) => {
+        app.get('/courses/my-courses', require('./middleware/flexible-auth').flexibleAuth, async (req, res) => {
             try {
-                const { userEmail } = req.query;
+                const userEmail = req.decoded?.email || req.user?.email;
                 
                 if (!userEmail) {
                     return res.status(400).send({ error: 'User email is required' });
@@ -221,11 +178,22 @@ async function run() {
             }
         });
 
-        app.post('/courses', async (req, res) => {
-            const course = req.body;
-            const result = await coursesCollection.insertOne(course);
-            console.log("Course created:", result);
-            res.send(result);
+        app.post('/courses', require('./middleware/flexible-auth').flexibleAuth, async (req, res) => {
+            try {
+                const course = req.body;
+                const userEmail = req.decoded?.email || req.user?.email;
+                
+                // Add user information to the course
+                course.addedByEmail = userEmail;
+                course.addedByName = course.addedByName || userEmail;
+                course.addedAt = new Date().toISOString();
+                
+                const result = await coursesCollection.insertOne(course);
+                res.status(201).send(result);
+            } catch (error) {
+                console.error('Error creating course:', error);
+                res.status(500).send({ error: 'Failed to create course' });
+            }
         });
 
         app.get('/courses', async (req, res) => {
@@ -294,10 +262,11 @@ async function run() {
             res.send(course);
         });
 
-        app.put('/courses/:id', async (req, res) => {
+        app.put('/courses/:id', require('./middleware/flexible-auth').flexibleAuth, async (req, res) => {
             try {
                 const courseId = req.params.id;
                 const updatedCourse = req.body;
+                const userEmail = req.decoded?.email || req.user?.email;
                 
                 // Validate required fields
                 if (!updatedCourse.title || !updatedCourse.description || !updatedCourse.imageUrl || !updatedCourse.duration) {
@@ -310,6 +279,11 @@ async function run() {
                     return res.status(404).send({ error: 'Course not found' });
                 }
 
+                // Check if user owns the course
+                if (existingCourse.addedByEmail !== userEmail) {
+                    return res.status(403).send({ error: 'Not authorized to update this course' });
+                }
+
                 // Update the course
                 const result = await coursesCollection.updateOne(
                     { _id: new ObjectId(courseId) },
@@ -319,9 +293,9 @@ async function run() {
                             description: updatedCourse.description,
                             imageUrl: updatedCourse.imageUrl,
                             duration: updatedCourse.duration,
-                            updatedByEmail: updatedCourse.updatedByEmail,
-                            updatedByName: updatedCourse.updatedByName,
-                            updatedAt: updatedCourse.updatedAt
+                            updatedByEmail: userEmail,
+                            updatedByName: updatedCourse.updatedByName || userEmail,
+                            updatedAt: new Date().toISOString()
                         }
                     }
                 );
@@ -338,14 +312,20 @@ async function run() {
         });
 
         // Delete a course
-        app.delete('/courses/:id', async (req, res) => {
+        app.delete('/courses/:id', require('./middleware/flexible-auth').flexibleAuth, async (req, res) => {
             try {
                 const courseId = req.params.id;
+                const userEmail = req.decoded?.email || req.user?.email;
 
                 // Check if course exists
                 const course = await coursesCollection.findOne({ _id: new ObjectId(courseId) });
                 if (!course) {
                     return res.status(404).send({ error: 'Course not found' });
+                }
+
+                // Check if user owns the course
+                if (course.addedByEmail !== userEmail) {
+                    return res.status(403).send({ error: 'Not authorized to delete this course' });
                 }
 
                 // Delete the course
@@ -371,11 +351,53 @@ async function run() {
         // Use the enrollments router
         app.use('/enrollments', enrollmentsRouter);
 
-        // Get all courses enrolled by a user
-        app.get('/enrollments/user/:userEmail', async (req, res) => {
+        // Use the jobs router
+        app.use('/jobs', jobsRouter);
+
+        // Get all courses enrolled by a user (updated to use flexibleAuth)
+        app.get('/enrollments/user/:userEmail', logger, require('./middleware/flexible-auth').flexibleAuth, async (req, res) => {
             try {
                 const { userEmail } = req.params;
-                
+                const authenticatedEmail = req.decoded?.email || req.user?.email;
+
+                // Verify the user is accessing their own enrollments
+                if (userEmail !== authenticatedEmail) {
+                    return res.status(403).json({ error: 'Forbidden - You can only view your own enrollments' });
+                }
+
+                if (!userEmail) {
+                    return res.status(400).json({ error: 'User email is required' });
+                }
+
+                const enrollments = await enrolledUsersCollection
+                    .find({ userEmail })
+                    .toArray();
+
+                // Get course details for each enrollment
+                const enrolledCourses = await Promise.all(
+                    enrollments.map(async (enrollment) => {
+                        const course = await coursesCollection.findOne({ 
+                            _id: new ObjectId(enrollment.courseId) 
+                        });
+                        return {
+                            ...enrollment,
+                            courseDetails: course
+                        };
+                    })
+                );
+
+                res.json(enrolledCourses);
+            } catch (error) {
+                console.error('Error fetching enrolled courses:', error);
+                res.status(500).json({ error: 'Failed to fetch enrolled courses' });
+            }
+        });
+
+        // Get current user's enrolled courses (simpler endpoint)
+        app.get('/enrollments/my-courses', require('./middleware/flexible-auth').flexibleAuth, async (req, res) => {
+            try {
+                const userEmail = req.decoded?.email || req.user?.email;
+
                 if (!userEmail) {
                     return res.status(400).json({ error: 'User email is required' });
                 }
