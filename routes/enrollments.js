@@ -1,14 +1,16 @@
 const express = require('express');
 const router = express.Router();
 const { ObjectId } = require('mongodb');
+const { flexibleAuth } = require('../middleware/flexible-auth');
 
 // Check if a user is enrolled in a course
-router.get('/check', async (req, res) => {
+router.get('/check', flexibleAuth, async (req, res) => {
     try {
-        const { userEmail, courseId } = req.query;
+        const { courseId } = req.query;
+        const userEmail = req.decoded?.email || req.user?.email;
         
-        if (!userEmail || !courseId) {
-            return res.status(400).json({ error: 'User email and course ID are required' });
+        if (!courseId) {
+            return res.status(400).json({ error: 'Course ID is required' });
         }
 
         const enrollment = await req.app.locals.enrolledUsersCollection.findOne({ 
@@ -58,78 +60,82 @@ router.get('/seats/:courseId', async (req, res) => {
 });
 
 // Enroll a user in a course
-router.post('/', async (req, res) => {
+router.post('/', flexibleAuth, async (req, res) => {
     try {
-        const { userEmail, courseId, enrolledAt } = req.body;
+        const { courseId, enrolledAt } = req.body;
+        const userEmail = req.decoded?.email || req.user?.email;
 
-        if (!userEmail || !courseId) {
-            return res.status(400).json({ error: 'User email and course ID are required' });
+        if (!courseId || !userEmail) {
+            return res.status(400).json({ error: 'Course ID and user email are required' });
         }
 
-        // Check if already enrolled
-        const existingEnrollment = await req.app.locals.enrolledUsersCollection.findOne({ 
-            userEmail, 
-            courseId 
+        const enrolledUsersCollection = req.app.locals.enrolledUsersCollection;
+        const enrolledCoursesCollection = req.app.locals.enrolledCoursesCollection;
+        const coursesCollection = req.app.locals.coursesCollection;
+
+        // Check if user is already enrolled
+        const existingEnrollment = await enrolledUsersCollection.findOne({
+            userEmail,
+            courseId
         });
-        
+
         if (existingEnrollment) {
             return res.status(400).json({ error: 'User is already enrolled in this course' });
         }
 
-        // Check if user is already enrolled in 3 or more courses
-        const userEnrollmentsCount = await req.app.locals.enrolledUsersCollection.countDocuments({ userEmail });
+        // Check enrollment limit (max 3 courses)
+        const userEnrollmentsCount = await enrolledUsersCollection.countDocuments({ userEmail });
+        
         if (userEnrollmentsCount >= 3) {
-            return res.status(400).json({ error: 'You cannot enroll in more than 3 courses at the same time.' });
+            return res.status(400).json({ error: 'You cannot enroll in more than 3 courses at the same time' });
         }
 
-        // Check available seats
-        const course = await req.app.locals.coursesCollection.findOne({ 
-            _id: new ObjectId(courseId) 
-        });
-
+        // Get course details
+        const course = await coursesCollection.findOne({ _id: new ObjectId(courseId) });
         if (!course) {
             return res.status(404).json({ error: 'Course not found' });
         }
 
-        const totalEnrollments = await req.app.locals.enrolledUsersCollection.countDocuments({ 
-            courseId 
-        });
+        // Check if course has available seats
+        const currentEnrollments = await enrolledUsersCollection.countDocuments({ courseId });
+        const maxSeats = course.seats || 10; // Default to 10 seats if not specified
 
-        // Use default of 50 seats
-        const totalSeats = 50;
-        if (totalEnrollments >= totalSeats) {
+        if (currentEnrollments >= maxSeats) {
             return res.status(400).json({ error: 'No seats available for this course' });
         }
 
-        // Create new enrollment
+        // Create enrollment records
         const enrollment = {
             userEmail,
             courseId,
-            enrolledAt: enrolledAt || new Date().toISOString()
+            enrolledAt: enrolledAt || new Date().toISOString(),
+            status: 'active'
         };
 
-        await req.app.locals.enrolledUsersCollection.insertOne(enrollment);
-        res.status(201).json({ 
+        await enrolledUsersCollection.insertOne(enrollment);
+        await enrolledCoursesCollection.insertOne(enrollment);
+
+        const availableSeats = maxSeats - currentEnrollments - 1;
+
+        res.status(201).json({
             message: 'Successfully enrolled in the course',
-            availableSeats: totalSeats - (totalEnrollments + 1)
+            availableSeats,
+            enrollment
         });
     } catch (error) {
         console.error('Error enrolling in course:', error);
-        if (error.code === 11000) {
-            res.status(400).json({ error: 'User is already enrolled in this course' });
-        } else {
-            res.status(500).json({ error: 'Failed to enroll in the course' });
-        }
+        res.status(500).json({ error: 'Failed to enroll in course' });
     }
 });
 
 // Remove enrollment
-router.delete('/', async (req, res) => {
+router.delete('/', flexibleAuth, async (req, res) => {
     try {
-        const { userEmail, courseId } = req.body;
+        const { courseId } = req.body;
+        const userEmail = req.decoded?.email || req.user?.email;
 
-        if (!userEmail || !courseId) {
-            return res.status(400).json({ error: 'User email and course ID are required' });
+        if (!courseId) {
+            return res.status(400).json({ error: 'Course ID is required' });
         }
 
         // Delete from both collections
