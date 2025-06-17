@@ -5,7 +5,21 @@ const path = require('path');
 let firebaseApp;
 try {
     console.log('🔧 Initializing Firebase Admin SDK...');
-    const serviceAccount = require('./firebase-admin-key.json');
+    
+    let serviceAccount;
+    
+    // Try to load from base64 encoded environment variable first
+    if (process.env.FIREBASE_ADMIN_KEY_BASE64) {
+        console.log('📦 Using Firebase Admin key from base64 environment variable');
+        const base64Key = process.env.FIREBASE_ADMIN_KEY_BASE64;
+        const jsonString = Buffer.from(base64Key, 'base64').toString('utf-8');
+        serviceAccount = JSON.parse(jsonString);
+    } else {
+        // Fallback to local file
+        console.log('📁 Using Firebase Admin key from local file');
+        serviceAccount = require('./firebase-admin-key.json');
+    }
+    
     console.log('✅ Service account loaded successfully');
     console.log('📧 Service account email:', serviceAccount.client_email);
     console.log('🏢 Project ID:', serviceAccount.project_id);
@@ -82,7 +96,19 @@ const firebaseAuth = (app, db) => {
         
         // Check if Firebase app is already initialized
         if (admin.apps.length === 0) {
-            const serviceAccount = require('./serviceAccountKey.json');
+            let serviceAccount;
+            
+            // Try to load from base64 encoded environment variable first
+            if (process.env.FIREBASE_ADMIN_KEY_BASE64) {
+                console.log('📦 Using Firebase Admin key from base64 environment variable');
+                const base64Key = process.env.FIREBASE_ADMIN_KEY_BASE64;
+                const jsonString = Buffer.from(base64Key, 'base64').toString('utf-8');
+                serviceAccount = JSON.parse(jsonString);
+            } else {
+                // Fallback to local file
+                console.log('📁 Using Firebase Admin key from local file');
+                serviceAccount = require('./firebase-admin-key.json');
+            }
             
             admin.initializeApp({
                 credential: admin.credential.cert(serviceAccount)

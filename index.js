@@ -15,7 +15,11 @@ dotenv.config()
 // Middleware
 app.use(express.json())
 app.use(cors({
-    origin:['http://localhost:5173'], // Adjust this to frontend URL
+    origin: [
+        'http://localhost:5173', // Development
+        'https://edugate-e6d9f.web.app', // Production frontend (adjust this to your actual frontend URL)
+        'https://edugate-client-side-inpsm5481-codevbases-projects.vercel.app' // Alternative production URL
+    ],
     credentials: true, // Allow credentials for cookies, authorization headers, or TLS client certificates
 }))
 app.use(cookieParser())
@@ -427,8 +431,8 @@ async function run() {
         });
 
         // Send a ping to confirm a successful connection
-        await client.db("admin").command({ ping: 1 });
-        console.log("Pinged your deployment. You successfully connected to MongoDB!");
+        // await client.db("admin").command({ ping: 1 });
+        // console.log("Pinged your deployment. You successfully connected to MongoDB!");
 
         // Start the server
         app.listen(port, () => {
