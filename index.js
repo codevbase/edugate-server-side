@@ -17,8 +17,9 @@ app.use(express.json())
 app.use(cors({
     origin: [
         'http://localhost:5173', // Development
-        'https://edugate-e6d9f.web.app', // Production frontend (adjust this to your actual frontend URL)
-        'https://edugate-client-side-inpsm5481-codevbases-projects.vercel.app' // Alternative production URL
+        'https://edugate-e6d9f.web.app', // Production frontend (Firebase)
+        'https://edugate-client-side-inpsm5481-codevbases-projects.vercel.app', // Alternative production URL
+        'https://edugate-client-side.vercel.app' // New production URL
     ],
     credentials: true, // Allow credentials for cookies, authorization headers, or TLS client certificates
 }))
@@ -57,7 +58,7 @@ const client = new MongoClient(uri, {
 async function run() {
     try {
         // Connect the client to the server
-        // await client.connect();
+        await client.connect();
         console.log("Connected to MongoDB successfully");
 
         const usersCollection = client.db('EduGateDB').collection('edugate-users');
