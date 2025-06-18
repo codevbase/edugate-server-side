@@ -1,29 +1,40 @@
 const admin = require('firebase-admin');
 const path = require('path');
+require('dotenv').config()
 
 // Initialize Firebase Admin SDK using service account file
 let firebaseApp;
 try {
     console.log('🔧 Initializing Firebase Admin SDK...');
-    
     let serviceAccount;
-    
     // Try to load from base64 encoded environment variable first
     if (process.env.FIREBASE_ADMIN_KEY_BASE64) {
         console.log('📦 Using Firebase Admin key from base64 environment variable');
         const base64Key = process.env.FIREBASE_ADMIN_KEY_BASE64;
-        const jsonString = Buffer.from(base64Key, 'base64').toString('utf-8');
-        serviceAccount = JSON.parse(jsonString);
+        try {
+            const jsonString = Buffer.from(base64Key, 'base64').toString('utf-8');
+            serviceAccount = JSON.parse(jsonString);
+            console.log('✅ Decoded base64 key successfully');
+        } catch (decodeError) {
+            console.error('❌ Failed to decode or parse base64 Firebase Admin key:', decodeError);
+            throw decodeError;
+        }
     } else {
         // Fallback to local file
         console.log('📁 Using Firebase Admin key from local file');
-        serviceAccount = require('./firebase-admin-key.json');
+        try {
+            serviceAccount = require('./firebase-admin-key.json');
+            console.log('✅ Loaded local firebase-admin-key.json successfully');
+        } catch (fileError) {
+            console.error('❌ Failed to load local firebase-admin-key.json:', fileError);
+            throw fileError;
+        }
     }
-    
-    console.log('✅ Service account loaded successfully');
-    console.log('📧 Service account email:', serviceAccount.client_email);
-    console.log('🏢 Project ID:', serviceAccount.project_id);
-    
+    if (serviceAccount) {
+        console.log('✅ Service account loaded successfully');
+        console.log('📧 Service account email:', serviceAccount.client_email);
+        console.log('🏢 Project ID:', serviceAccount.project_id);
+    }
     firebaseApp = admin.initializeApp({
         credential: admin.credential.cert(serviceAccount)
     });
@@ -63,6 +74,7 @@ const verifyFirebaseToken = async (req, res, next) => {
 
 // Middleware to verify Firebase token for protected routes
 const verifyFirebaseAuth = async (req, res, next) => {
+    console.log('🔒 Verifying Firebase authentication...');
     try {
         const authHeader = req.headers.authorization;
         if (!authHeader || !authHeader.startsWith('Bearer ')) {
@@ -102,14 +114,30 @@ const firebaseAuth = (app, db) => {
             if (process.env.FIREBASE_ADMIN_KEY_BASE64) {
                 console.log('📦 Using Firebase Admin key from base64 environment variable');
                 const base64Key = process.env.FIREBASE_ADMIN_KEY_BASE64;
-                const jsonString = Buffer.from(base64Key, 'base64').toString('utf-8');
-                serviceAccount = JSON.parse(jsonString);
+                try {
+                    const jsonString = Buffer.from(base64Key, 'base64').toString('utf-8');
+                    serviceAccount = JSON.parse(jsonString);
+                    console.log('✅ Decoded base64 key successfully');
+                } catch (decodeError) {
+                    console.error('❌ Failed to decode or parse base64 Firebase Admin key:', decodeError);
+                    throw decodeError;
+                }
             } else {
                 // Fallback to local file
                 console.log('📁 Using Firebase Admin key from local file');
-                serviceAccount = require('./firebase-admin-key.json');
+                try {
+                    serviceAccount = require('./firebase-admin-key.json');
+                    console.log('✅ Loaded local firebase-admin-key.json successfully');
+                } catch (fileError) {
+                    console.error('❌ Failed to load local firebase-admin-key.json:', fileError);
+                    throw fileError;
+                }
             }
-            
+            if (serviceAccount) {
+                console.log('✅ Service account loaded successfully');
+                console.log('📧 Service account email:', serviceAccount.client_email);
+                console.log('🏢 Project ID:', serviceAccount.project_id);
+            }
             admin.initializeApp({
                 credential: admin.credential.cert(serviceAccount)
             });
@@ -176,4 +204,4 @@ const firebaseAuth = (app, db) => {
     });
 };
 
-module.exports = { firebaseAuth, verifyFirebaseAuth, verifyFirebaseToken }; 
+module.exports = { firebaseAuth, verifyFirebaseAuth, verifyFirebaseToken };

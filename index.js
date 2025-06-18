@@ -6,7 +6,8 @@ const dotenv = require('dotenv')
 const { MongoClient, ServerApiVersion, ObjectId } = require('mongodb')
 const enrollmentsRouter = require('./routes/enrollments')
 const jobsRouter = require('./routes/jobs')
-const { firebaseAuth } = require('./firebase-auth')
+const { firebaseAuth, verifyFirebaseAuth, verifyFirebaseToken } = require('./firebase-auth')
+const { flexibleAuth } = require('./middleware/flexible-auth')
 
 const app = express()
 const port = process.env.PORT || 3000
@@ -22,12 +23,11 @@ app.use(cors({
         'https://edugate-client-side.vercel.app' // New production URL
     ],
     credentials: true, // Allow credentials for cookies, authorization headers, or TLS client certificates
+    allowedHeaders: ['Content-Type', 'Authorization'],
 }))
 app.use(cookieParser())
 
-const logger = (req, res, next) => {
-    next();
-}
+
 
 const verifyToken = (req, res, next) => {   
     const token = req?.cookies?.token || req.headers.authorization?.split(' ')[1];
@@ -360,7 +360,7 @@ async function run() {
         app.use('/jobs', jobsRouter);
 
         // Get all courses enrolled by a user (updated to use flexibleAuth)
-        app.get('/enrollments/user/:userEmail', logger, require('./middleware/flexible-auth').flexibleAuth, async (req, res) => {
+        app.get('/enrollments/user/:userEmail',verifyFirebaseToken, async (req, res) => {
             try {
                 const { userEmail } = req.params;
                 const authenticatedEmail = req.decoded?.email || req.user?.email;
@@ -399,7 +399,7 @@ async function run() {
         });
 
         // Get current user's enrolled courses (simpler endpoint)
-        app.get('/enrollments/my-courses', require('./middleware/flexible-auth').flexibleAuth, async (req, res) => {
+        app.get('/enrollments/my-courses', flexibleAuth, async (req, res) => {
             try {
                 const userEmail = req.decoded?.email || req.user?.email;
 

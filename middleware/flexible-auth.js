@@ -3,8 +3,12 @@ const admin = require('firebase-admin');
 
 // Flexible authentication middleware that works with both Firebase and JWT
 const flexibleAuth = async (req, res, next) => {
+
     try {
         const authHeader = req.headers.authorization;
+        // console.log('Authorization Header:', authHeader);
+        
+
         
         if (!authHeader || !authHeader.startsWith('Bearer ')) {
             return res.status(401).json({ error: 'No token provided' });
